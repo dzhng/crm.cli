@@ -1,0 +1,15 @@
+# GitHub-native backstop for the Risk Gate's protected paths: these always
+# request review from a human owner. Keep in sync with HIGH_RISK_PATTERNS in
+# scripts/risk-gate.ts.
+/.github/            @sara-lolatte
+/.claude/            @sara-lolatte
+/scripts/            @sara-lolatte
+/AGENTS.md           @sara-lolatte
+/CLAUDE.md           @sara-lolatte
+/src/db.ts           @sara-lolatte
+/src/drizzle-schema.ts @sara-lolatte
+/src/fuse-*          @sara-lolatte
+/src/nfs-server/     @sara-lolatte
+/install.sh          @sara-lolatte
+/package.json        @sara-lolatte
+/bun.lock            @sara-lolatte

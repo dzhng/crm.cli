@@ -1,0 +1,108 @@
+# Deterministic merge gate. Classifies every PR by changed paths/size/secrets
+# (scripts/risk-gate.ts), labels it, and decides whether it may merge:
+#   risk:low    -> enable auto-merge (merges when `test` is green, no human)
+#   risk:medium -> auto-merge only once the AI reviewer adds `ai-review:pass`
+#   risk:high   -> a human with write access must approve; check fails until then
+# Works with no LLM and no secrets. See docs/agent-environment.md.
+name: Risk Gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: write # gh pr merge --auto
+  pull-requests: write
+  issues: write # labels
+
+concurrency:
+  group: risk-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  risk-gate:
+    # On `labeled`, only react to the AI reviewer's verdict labels, not our own.
+    if: github.event.action != 'labeled' || startsWith(github.event.label.name, 'ai-review:')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Fetch changed files and diff
+        run: |
+          gh api "repos/$GH_REPO/pulls/$PR/files" --paginate \
+            --jq '[.[] | {path: .filename, additions, deletions, status}]' > files.json
+          gh pr diff "$PR" > pr.patch
+
+      - name: Classify
+        id: classify
+        run: |
+          bun run scripts/risk-gate.ts files.json pr.patch | tee verdict.json
+          echo "risk=$(jq -r .risk verdict.json)" >> "$GITHUB_OUTPUT"
+          echo "reasons=$(jq -r '.reasons | join("; ")' verdict.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Label
+        env:
+          RISK: ${{ steps.classify.outputs.risk }}
+        run: |
+          for l in "risk:low:0e8a16" "risk:medium:fbca04" "risk:high:b60205" \
+                   "needs-human-review:b60205" "ai-review:pass:0e8a16" "ai-review:fail:b60205"; do
+            name="${l%:*}"; color="${l##*:}"
+            gh label create "$name" --color "$color" --force >/dev/null
+          done
+          current=$(gh pr view "$PR" --json labels --jq '[.labels[].name] | join(",")')
+          for r in low medium high; do
+            [ "$r" != "$RISK" ] && case ",$current," in *",risk:$r,"*) gh pr edit "$PR" --remove-label "risk:$r";; esac
+          done
+          case ",$current," in *",risk:$RISK,"*) ;; *) gh pr edit "$PR" --add-label "risk:$RISK";; esac
+
+      - name: Decide
+        env:
+          RISK: ${{ steps.classify.outputs.risk }}
+          REASONS: ${{ steps.classify.outputs.reasons }}
+        run: |
+          labels=$(gh pr view "$PR" --json labels --jq '[.labels[].name] | join(",")')
+          # Latest review per human user; approval from a bot never counts.
+          approvals=$(gh api "repos/$GH_REPO/pulls/$PR/reviews" --paginate \
+            --jq '[group_by(.user.login)[] | last | select(.state=="APPROVED" and .user.type=="User")] | length')
+
+          status=fail
+          case "$RISK" in
+            low) status=pass; why="docs/tests-only change; merges automatically when CI is green." ;;
+            medium)
+              if [[ ",$labels," == *",ai-review:pass,"* ]]; then status=pass; why="AI review passed; merges automatically when CI is green."
+              elif [ "$approvals" -gt 0 ]; then status=pass; why="approved by a human reviewer."
+              else why="waiting for AI review (\`ai-review:pass\`) or a human approval. If the AI reviewer is not configured, a human must approve."; fi ;;
+            high)
+              if [ "$approvals" -gt 0 ]; then status=pass; why="high-risk change approved by a human reviewer."
+              else why="**a human with write access must approve this PR.** Auto-merge is disabled for high-risk changes."; fi ;;
+          esac
+
+          if [ "$RISK" = high ]; then gh pr edit "$PR" --add-label needs-human-review >/dev/null
+          elif [[ ",$labels," == *",needs-human-review,"* ]]; then gh pr edit "$PR" --remove-label needs-human-review >/dev/null; fi
+
+          icon=$([ "$status" = pass ] && echo "✅" || echo "⛔")
+          body="<!-- risk-gate -->
+          ### $icon Risk Gate: \`risk:$RISK\`
+          **Why:** $REASONS
+          **Decision:** $why
+
+          <sub>Deterministic classifier: \`scripts/risk-gate.ts\`. Policy: \`docs/agent-environment.md\`.</sub>"
+          # Sticky comment: edit the existing one if present.
+          cid=$(gh api "repos/$GH_REPO/issues/$PR/comments" --paginate --jq '[.[] | select(.body | startswith("<!-- risk-gate -->"))][0].id // empty')
+          if [ -n "$cid" ]; then gh api -X PATCH "repos/$GH_REPO/issues/comments/$cid" -f body="$body" >/dev/null
+          else gh pr comment "$PR" --body "$body" >/dev/null; fi
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$status" = pass ] && [ "$RISK" != high ]; then
+            gh pr merge "$PR" --auto --squash || echo "::warning::could not enable auto-merge (branch protection may be missing)"
+          fi
+          [ "$status" = pass ] || { echo "::error::risk:$RISK — $why"; exit 1; }
