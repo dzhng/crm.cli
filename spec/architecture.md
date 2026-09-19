@@ -78,6 +78,12 @@ Why both:
 
 ## Concurrency model
 
+> **Ordering matters:** `PRAGMA busy_timeout` must be set *before* the first
+> write on a connection. The schema-init `CREATE TABLE IF NOT EXISTS`
+> statements are writes, so on a fresh database many parallel CLI invocations
+> race them. Setting the timeout after schema init leaves that window
+> unprotected (`SQLITE_BUSY`, see `test/db-busy-timeout.test.ts`).
+
 No daemon (except the FUSE mount). Every CLI command is a stateless process. The concurrency questions:
 
 **CLI + FUSE:** The FUSE helper opens the DB read-only. The CLI opens read-write. SQLite WAL mode supports concurrent readers + one writer. The FUSE helper queries on every read (no cache), so CLI writes are reflected on the next FUSE read with no invalidation needed.
