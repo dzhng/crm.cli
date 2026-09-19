@@ -83,6 +83,15 @@ export async function openDB(dbPath: string): Promise<DB> {
   const client = createClient({ url: `file:${dbPath}` })
   const db = drizzle(client, { schema })
 
+  // Wait up to 5s for a busy lock instead of erroring immediately. SQLite
+  // is single-writer; without this, concurrent writes (e.g. parallel CLI
+  // invocations or daemon + CLI) hit SQLITE_BUSY and surface to the user.
+  // Must run before schema init: CREATE TABLE IF NOT EXISTS is a write, and
+  // parallel first-run invocations race it on a fresh database.
+  await client.execute('PRAGMA busy_timeout=5000')
+  await client.execute('PRAGMA journal_mode=WAL')
+  await client.execute('PRAGMA foreign_keys=ON')
+
   // Initialize schema: execute each statement separately since libSQL
   // doesn't support multi-statement exec natively
   const statements = SCHEMA_SQL.split(';')
@@ -91,13 +100,6 @@ export async function openDB(dbPath: string): Promise<DB> {
   for (const stmt of statements) {
     await client.execute(stmt)
   }
-
-  await client.execute('PRAGMA journal_mode=WAL')
-  await client.execute('PRAGMA foreign_keys=ON')
-  // Wait up to 5s for a busy lock instead of erroring immediately. SQLite
-  // is single-writer; without this, concurrent writes (e.g. parallel CLI
-  // invocations or daemon + CLI) hit SQLITE_BUSY and surface to the user.
-  await client.execute('PRAGMA busy_timeout=5000')
 
   return db
 }
