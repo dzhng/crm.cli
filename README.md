@@ -6,7 +6,7 @@
 
 No server. No Docker. No accounts. No GUI. Just `npm install -g @dzhng/crm.cli` and go.
 
-> **Created by [Duet](https://duet.so)** — a cloud agent workspace with persistent AI. Set up crm.cli in your own private cloud computer and run it with Claude Code or Codex — no local setup required. [Try Duet &rarr;](https://duet.so)
+> **Created by [Bento](https://heybento.ai)** — a cloud agent workspace with persistent AI. Set up crm.cli in your own private cloud computer and run it with Claude Code or Codex — no local setup required. [Try Bento &rarr;](https://heybento.ai)
 
 ## Why crm.cli
 
@@ -1324,11 +1324,11 @@ GitHub Actions pipeline:
 
 ---
 
-## Created by Duet
+## Created by Bento
 
-crm.cli is created by **[Duet](https://duet.so)** — a cloud agent workspace where every user gets a private cloud computer with a persistent, always-on AI agent. Set up crm.cli in your own Duet workspace and run it with Claude Code or Codex in the cloud — no local setup required.
+crm.cli is created by **[Bento](https://heybento.ai)** — a cloud agent workspace where every user gets a private cloud computer with a persistent, always-on AI agent. Set up crm.cli in your own Bento workspace and run it with Claude Code or Codex in the cloud — no local setup required.
 
-[Try Duet &rarr;](https://duet.so)
+[Try Bento &rarr;](https://heybento.ai)
 
 ---
 
